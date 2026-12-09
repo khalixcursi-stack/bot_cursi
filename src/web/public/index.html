@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Supervision · ᴄᴜʀsɪㅤ愛</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="30" height="30"><rect width="64" height="64" rx="16" fill="#12b76a"/><path d="M18 22h20a8 8 0 0 1 0 16H29l-9 7v-7h-2a7 7 0 0 1-7-7v-2a7 7 0 0 1 7-7z" fill="#fff"/><circle cx="24" cy="30" r="2.4" fill="#0aa06e"/><circle cx="32" cy="30" r="2.4" fill="#0aa06e"/><circle cx="40" cy="30" r="2.4" fill="#0aa06e"/></svg>
+      </span>
+      <div>
+        <h1 id="bot-name">ᴄᴜʀsɪㅤ愛</h1>
+        <p class="brand-sub">Tableau de bord · <span id="bot-version">—</span> · Node <span id="node-version">—</span></p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="live-dot" id="live-dot" aria-hidden="true"></span>
+      <span id="live-label" class="live-label">Connexion…</span>
+      <button class="btn ghost" id="refresh" title="Actualiser maintenant">↻ Actualiser</button>
+    </div>
+  </header>
+
+  <div class="offline-banner" id="offline-banner" hidden>
+    ⚠️ Le tableau de bord ne répond plus. Vérifie que <code>npm start</code> tourne toujours dans ton terminal Kali.
+  </div>
+
+  <main class="layout">
+    <section class="card status-card" aria-labelledby="status-title">
+      <div class="status-head">
+        <div>
+          <p class="eyebrow">WhatsApp</p>
+          <h2 id="status-title" class="status-value">Chargement…</h2>
+          <p class="status-help" id="status-help">Lecture de l’état du bot…</p>
+        </div>
+        <div class="status-orb" id="status-orb" data-state="idle" aria-hidden="true">
+          <span></span>
+        </div>
+      </div>
+
+      <dl class="status-grid">
+        <div><dt>Connecté depuis</dt><dd id="connected-for">—</dd></div>
+        <div><dt>Tentative</dt><dd id="attempt">—</dd></div>
+        <div><dt>Prochaine tentative</dt><dd id="next-retry">—</dd></div>
+        <div><dt>Dernier code</dt><dd id="last-code">—</dd></div>
+        <div><dt>Compte</dt><dd id="account">—</dd></div>
+        <div><dt>Dernier incident</dt><dd id="last-incident" class="small">—</dd></div>
+      </dl>
+
+      <div class="status-actions">
+        <button class="btn primary" id="reconnect">Relancer la connexion</button>
+        <button class="btn ghost" id="copy-diagnostic">Copier le diagnostic</button>
+      </div>
+      <p class="diagnostic" id="diagnostic" hidden></p>
+    </section>
+
+    <section class="card pairing-card" id="pairing-card" hidden aria-labelledby="pairing-title">
+      <div class="pairing-head">
+        <div>
+          <p class="eyebrow">Jumelage du compte</p>
+          <h2 id="pairing-title">Connecter WhatsApp</h2>
+          <p class="status-help">Sur le téléphone du compte à utiliser : <strong>WhatsApp → Appareils connectés → Connecter un appareil → Connecter avec un numéro de téléphone</strong>, puis saisis le code.</p>
+        </div>
+        <button class="icon-btn" id="close-pairing" title="Masquer le panneau de jumelage" aria-label="Masquer le panneau de jumelage">×</button>
+      </div>
+
+      <div class="pairing-body">
+        <div class="pairing-code-block">
+          <p class="pairing-label">Code de jumelage</p>
+          <div class="pairing-code" id="pairing-code">— — — — —</div>
+          <div class="pairing-actions">
+            <button class="btn ghost" id="copy-code">Copier le code</button>
+            <span class="muted small" id="pairing-note">Le code est à usage unique et expire rapidement.</span>
+          </div>
+          <div class="pairing-qr-wrap" id="pairing-qr-wrap" hidden>
+            <p class="pairing-label">Ou scanne ce QR code</p>
+            <canvas id="pairing-qr" width="220" height="220" aria-label="QR code de connexion WhatsApp"></canvas>
+            <button class="btn ghost" id="copy-qr" title="Copier une image du QR dans le presse-papiers">Copier le QR</button>
+          </div>
+        </div>
+        <ol class="steps">
+          <li><span>1</span> Ouvre WhatsApp sur le téléphone.</li>
+          <li><span>2</span> Menu ⋮ → <strong>Appareils connectés</strong>.</li>
+          <li><span>3</span> <strong>Connecter un appareil</strong> puis <strong>Connecter avec un numéro</strong>.</li>
+          <li><span>4</span> Saisis le code affiché à gauche, sans espaces.</li>
+        </ol>
+      </div>
+      <p class="alert" id="pairing-error" hidden></p>
+    </section>
+
+    <section class="kpis" aria-label="Indicateurs">
+      <article class="kpi"><p class="kpi-label">Messages reçus</p><p class="kpi-value" id="kpi-messages">0</p><p class="kpi-sub">depuis le démarrage</p></article>
+      <article class="kpi"><p class="kpi-label">Commandes</p><p class="kpi-value" id="kpi-commands">0</p><p class="kpi-sub" id="kpi-last-command">aucune pour l’instant</p></article>
+      <article class="kpi"><p class="kpi-label">Erreurs de commande</p><p class="kpi-value" id="kpi-errors">0</p><p class="kpi-sub" id="kpi-error-ratio">—</p></article>
+      <article class="kpi"><p class="kpi-label">Mémoire du bot</p><p class="kpi-value" id="kpi-memory">—</p><p class="kpi-sub" id="kpi-load">—</p></article>
+      <article class="kpi"><p class="kpi-label">Uptime</p><p class="kpi-value" id="kpi-uptime">—</p><p class="kpi-sub" id="kpi-storage">—</p></article>
+      <article class="kpi"><p class="kpi-label">Mode</p><p class="kpi-value kpi-value-sm" id="kpi-mode">—</p><p class="kpi-sub" id="kpi-prefix">—</p></article>
+    </section>
+
+    <section class="card logs-card" aria-labelledby="logs-title">
+      <div class="logs-head">
+        <div>
+          <p class="eyebrow">Journal en direct</p>
+          <h2 id="logs-title">Ce qui se passe</h2>
+        </div>
+        <div class="logs-tools">
+          <div class="segmented" role="group" aria-label="Niveau de journal">
+            <button data-level="" class="active">Tout</button>
+            <button data-level="40">Avertissements</button>
+            <button data-level="50">Erreurs</button>
+          </div>
+          <button class="btn ghost" id="pause-logs" aria-pressed="false">⏸ Pause</button>
+          <button class="btn ghost" id="download-logs" title="Télécharger le journal au format CSV">⬇ Exporter</button>
+        </div>
+      </div>
+      <div class="logs-viewport" id="logs-viewport" role="log" aria-live="polite">
+        <p class="logs-empty" id="logs-empty">En attente d’événements…</p>
+      </div>
+      <p class="logs-footer small muted" id="logs-footer">0 événement affiché · mise à jour chaque seconde</p>
+    </section>
+
+    <section class="card diag-card" aria-labelledby="diag-title">
+      <div class="logs-head">
+        <div>
+          <p class="eyebrow">Diagnostic</p>
+          <h2 id="diag-title">Santé du serveur</h2>
+        </div>
+        <button class="btn ghost" id="toggle-diag" aria-expanded="false">Afficher</button>
+      </div>
+      <dl class="diag-grid" id="diag-grid" hidden></dl>
+      <p class="small muted" id="diag-footnote">Endpoints techniques : <code>/health</code> (liveness, toujours 200), <code>/ready</code> (503 tant que WhatsApp n’est pas connecté), <code>/api/state</code> (JSON complet).</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>ᴄᴜʀsɪㅤ愛 · interface locale de supervision · aucune donnée ne quitte ce serveur.</p>
+    <p id="footer-token" class="small muted"></p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

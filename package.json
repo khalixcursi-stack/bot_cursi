@@ -1,6 +1,6 @@
 {
   "name": "nova-md",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "description": "Bot WhatsApp multi-appareils, modulaire et sécurisé",
   "type": "module",
   "main": "index.js",
@@ -10,7 +10,11 @@
     "check": "node scripts/check.js",
     "smoke:live": "node scripts/live-smoke.js",
     "session:reset": "node scripts/reset-session.js",
-    "test": "node --test"
+    "test": "node --test",
+    "doctor": "node scripts/doctor.js",
+    "preview:dashboard": "node scripts/dashboard-preview.js",
+    "install:kali": "bash scripts/install-kali.sh",
+    "service": "bash scripts/install-kali.sh --service-only"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -19,7 +23,6 @@
   "dependencies": {
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "dotenv": "^17.2.2",
-    "express": "^4.21.2",
     "ffmpeg-static": "^5.2.0",
     "pg": "^8.23.0",
     "pino": "^9.9.4",

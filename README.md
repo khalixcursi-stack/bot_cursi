@@ -24,6 +24,20 @@ Chaque commande reconnue reçoit automatiquement `⏳` pendant son traitement, p
 
 Les fonctions volontairement exclues sont documentées dans [SECURITY.md](SECURITY.md). Les règles d’utilisation responsable sont détaillées dans **[WHATSAPP_RULES.md](WHATSAPP_RULES.md)**.
 
+## Kali Linux et tableau de bord
+
+Un guide dédié existe : **[KALI.md](KALI.md)**.
+
+```bash
+npm run install:kali   # paquets apt (ffmpeg), dépendances, .env, jeton, service systemd
+npm run doctor         # Node, sharp, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, .env, port
+npm start              # puis http://localhost:3000
+```
+
+Le démarrage ouvre un **tableau de bord web local** (port `3000`) qui explique en français ce qui se passe : état WhatsApp, code de jumelage en grand **et QR**, prochaine tentative de reconnexion, dernier incident, journal filtrable, indicateurs et diagnostic système. Le jeton `DASHBOARD_TOKEN` protège l’accès à distance ; sans lui, seul `localhost` est autorisé. Les endpoints `/health`, `/ready` et `/api/state` restent disponibles pour les hébergeurs.
+
+En cas de réseau instable, le bot ne boucle plus : les tentatives espacent de 3 s à 60 s puis **s’arrêtent après 6 échecs** avec une explication, au lieu de saturer le terminal de piles d’appels.
+
 ## Installation locale
 
 ### Prérequis
@@ -108,6 +122,14 @@ En local, les identifiants de session restent dans `.auth/`, qui est ignoré par
 | `ALLOW_PUBLIC_MODE` | `false` | Verrouille le mode public pendant la phase Baileys |
 | `ALLOW_GROUP_AUTOMATION` | `false` | Autorise bienvenue/départ et modération de groupe facultative |
 | `ALLOW_STATUS_AUTOMATION` | `false` | Bloque vue et réaction automatiques aux statuts |
+| `LOG_FORMAT` | `text` | Journaux en une ligne lisible, ou `json` pour un collecteur |
+| `LOG_BUFFER_ENTRIES` | `400` | Événements conservés pour le tableau de bord |
+| `DASHBOARD_TOKEN` | vide | Jeton d’accès au tableau de bord à distance |
+| `DASHBOARD_PUBLIC` | `false` | Tableau de bord ouvert sans jeton (réseau de confiance) |
+| `DASHBOARD_READ_ONLY` | `false` | Désactive le bouton de relance |
+| `FFMPEG_PATH` | vide | Binaire ffmpeg système (Kali : `/usr/bin/ffmpeg`) |
+| `WA_CONNECT_TIMEOUT_MS` | `25000` | Délai de connexion à WhatsApp Web |
+| `WA_KEEPALIVE_INTERVAL_MS` | `25000` | Fréquence du keep-alive WebSocket |
 
 Les changements sont enregistrés dans `data/settings.json` en local ou dans PostgreSQL sur Northflank.
 
@@ -377,16 +399,22 @@ Le fichier `docker-compose.yml` conserve `.auth` et `data` dans des volumes loca
 ```bash
 npm test
 npm run check
+npm run doctor
 npm run smoke:live
 ```
 
-`npm test` simule notamment une conversation WhatsApp, les actions de groupe/propriétaire, les médias FFmpeg/Sharp et une API IA locale. `npm run check` valide les modules et cherche notamment une session intégrée, `eval`, `Function` dynamique ou une commande shell. `npm run smoke:live` vérifie en direct les recherches, tous les téléchargeurs, Anime et stickers, puis produit `reports/live-smoke.md`.
+`npm run doctor` vérifie l’environnement (Node, modules natifs, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, `.env`, permissions, port). `npm test` simule notamment une conversation WhatsApp, les actions de groupe/propriétaire, les médias FFmpeg/Sharp et une API IA locale. `npm run check` valide les modules et cherche notamment une session intégrée, `eval`, `Function` dynamique ou une commande shell. `npm run smoke:live` vérifie en direct les recherches, tous les téléchargeurs, Anime et stickers, puis produit `reports/live-smoke.md`.
 
-## API de santé
+## Tableau de bord et API de supervision
 
-- `GET /` : nom, version, état et nombre de commandes;
+- `GET /` : tableau de bord web de supervision (jeton requis hors localhost);
 - `GET /health` : liveness HTTP 200 tant que le processus fonctionne, y compris pendant le jumelage;
-- `GET /ready` : HTTP 200 quand WhatsApp est connecté, 503 sinon.
+- `GET /ready` : HTTP 200 quand WhatsApp est connecté, 503 sinon;
+- `GET /api/state` : état complet en JSON (diagnostic, journal, métriques), protégé par `DASHBOARD_TOKEN`;
+- `POST /api/action/reconnect` : relance la connexion WhatsApp (désactivé si `DASHBOARD_READ_ONLY=1`);
+- `GET /api/logs.csv` : export des journaux récents.
+
+Pour prévisualiser l’interface sans jumeler WhatsApp : `npm run preview:dashboard` (scénario de jumelage) ou `node scripts/dashboard-preview.js --storm` (réseau instable).
 
 ## Avertissement
 

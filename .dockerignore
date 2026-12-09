@@ -2,6 +2,9 @@ node_modules
 .auth
 .env
 data/settings.json
+data/tools
+data/linked-bots
 .git
 *.log
 tests
+reports

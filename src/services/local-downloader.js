@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
+import { ffmpegAvailable, ffmpegPath } from './ffmpeg.js'
 import { UserError, asUserError } from '../core/errors.js'
 import { fetchExternalBuffer, validateExternalUrl } from './http.js'
 
@@ -166,16 +166,6 @@ function mimeFromExtension(extension) {
     mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska',
     jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp'
   }[extension] || 'application/octet-stream'
-}
-
-async function ffmpegAvailable() {
-  if (!ffmpegPath) return false
-  try {
-    await fs.access(ffmpegPath, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
 }
 
 function commonArgs(config, directory, { userAgent = YOUTUBE_USER_AGENT, youtubeClients = YOUTUBE_CLIENT_STRATEGIES[0], usesFfmpeg } = {}) {

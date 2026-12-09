@@ -2,10 +2,27 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import ffmpegPath from 'ffmpeg-static'
+import ffmpegPathModule from 'ffmpeg-static'
+
+// Priorité : FFMPEG_PATH (Kali : /usr/bin/ffmpeg) puis le binaire embarqué.
+// Le binaire système évite les dépendances statiques en environnement minimal.
+export const ffmpegPath = process.env.FFMPEG_PATH?.trim() || ffmpegPathModule || ''
+
+let availability = null
+export async function ffmpegAvailable() {
+  if (!ffmpegPath) return false
+  if (availability !== null) return availability
+  try {
+    await fs.access(ffmpegPath, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK)
+    availability = true
+  } catch {
+    availability = false
+  }
+  return availability
+}
 
 async function runFfmpeg(inputBuffer, inputExtension, outputExtension, args) {
-  if (!ffmpegPath) throw new Error('FFmpeg est indisponible sur cet hébergement')
+  if (!ffmpegPath) throw new Error('FFmpeg est indisponible sur cet hébergement. Installe-le (Kali : sudo apt install ffmpeg) ou définis FFMPEG_PATH.')
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'nova-md-'))
   const input = path.join(directory, `input.${inputExtension}`)
   const output = path.join(directory, `output.${outputExtension}`)

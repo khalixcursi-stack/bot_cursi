@@ -35,12 +35,19 @@ function publicEntry(entry) {
   }
 }
 
-async function saveManifest() {
+// Écritures sérialisées : deux mises à jour simultanées (jumelage + connexion)
+// ne doivent jamais se disputer le même fichier temporaire.
+let writeQueue = Promise.resolve()
+
+function saveManifest() {
   const data = JSON.stringify({ version: 1, entries: [...state.entries.values()] }, null, 2) + '\n'
-  const temporary = `${state.manifest}.tmp`
-  await fs.mkdir(state.directory, { recursive: true, mode: 0o700 })
-  await fs.writeFile(temporary, data, { mode: 0o600 })
-  await fs.rename(temporary, state.manifest)
+  const temporary = `${state.manifest}.tmp-${process.pid}`
+  writeQueue = writeQueue.catch(() => {}).then(async () => {
+    await fs.mkdir(state.directory, { recursive: true, mode: 0o700 })
+    await fs.writeFile(temporary, data, { mode: 0o600 })
+    await fs.rename(temporary, state.manifest)
+  })
+  return writeQueue
 }
 
 async function prepareInstance(entry) {
