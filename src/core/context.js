@@ -9,7 +9,7 @@ function extensionFromMime(mime = '', kind = 'document') {
 }
 
 export class CommandContext {
-  constructor({ sock, msg, config, runtime, store, registry, safety, logger }) {
+  constructor({ sock, msg, config, runtime, store, registry, safety, logger, getCachedMessage }) {
     this.sock = sock
     this.msg = msg
     this.config = config
@@ -18,6 +18,7 @@ export class CommandContext {
     this.registry = registry
     this.safety = safety
     this.logger = logger
+    this.getCachedMessage = typeof getCachedMessage === 'function' ? getCachedMessage : null
 
     this.from = msg.key.remoteJid || ''
     this.isGroup = this.from.endsWith('@g.us')
@@ -112,9 +113,41 @@ export class CommandContext {
 
   async downloadMedia({ quoted = true } = {}) {
     const source = quoted && this.quoted ? this.quoted.message : this.msg.message
-    const media = mediaNodeOf(source)
+    let media = mediaNodeOf(source)
+
+    // Les stubs de citation (surtout les vues uniques) n'incluent pas toujours
+    // l'URL/médiaKey nécessaires au téléchargement. On retombe sur le message
+    // complet mis en cache lors de sa réception.
+    const cacheId = quoted ? this.quoted?.key?.id : this.msg?.key?.id
+    const needsCache = !media?.node || (!media.node.url && !media.node.directPath) || !media.node.mediaKey
+    if (cacheId && needsCache) {
+      const cached = this.getCachedMessage?.(cacheId)
+      if (cached) {
+        const cachedMedia = mediaNodeOf(cached)
+        if (cachedMedia?.node && (cachedMedia.node.url || cachedMedia.node.directPath)) {
+          media = cachedMedia
+        }
+      }
+    }
+
     if (!media) throw new Error('Répondez à une image, vidéo, note vocale, sticker ou document.')
-    const stream = await downloadContentFromMessage(media.node, media.kind)
+    if (!media.node?.url && !media.node?.directPath) {
+      const err = new Error('Média introuvable dans le message cité (URL manquante). Réessaie en répondant au message original dès sa réception.')
+      err.userFacing = true
+      throw err
+    }
+
+    let stream
+    try {
+      stream = await downloadContentFromMessage(media.node, media.kind)
+    } catch (err) {
+      if (/No valid media URL or directPath/i.test(String(err?.message || err))) {
+        const friendly = new Error('Média introuvable dans le message cité (URL manquante ou expirée). Réessaie en répondant au message original dès sa réception.')
+        friendly.userFacing = true
+        throw friendly
+      }
+      throw err
+    }
     const chunks = []
     for await (const chunk of stream) chunks.push(chunk)
     const buffer = Buffer.concat(chunks)

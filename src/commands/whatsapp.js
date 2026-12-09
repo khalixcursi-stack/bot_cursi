@@ -1,6 +1,6 @@
 import { UserError } from '../core/errors.js'
 import { fetchExternalBuffer } from '../services/http.js'
-import { extractText, isViewOnceMessage } from '../core/message.js'
+import { extractText, isViewOnceMessage, mediaNodeOf } from '../core/message.js'
 import { jidNumber } from '../utils/jid.js'
 import { truncate } from '../utils/format.js'
 import { normalizeBlockedWord } from '../utils/words.js'
@@ -81,23 +81,34 @@ export default [
     name: 'save', category: 'WhatsApp', ownerOnly: true,
     description: 'Sauvegarde le texte ou média cité dans le chat personnel du propriétaire, y compris une vue unique en environnement de test autorisé.',
     async run(ctx) {
-      if (!ctx.quoted) throw new UserError('Réponds au texte ou média à sauvegarder.')
+      const hasQuoted = Boolean(ctx.quoted)
+      const selfMedia = !hasQuoted ? mediaNodeOf(ctx.msg.message) : null
+      if (!hasQuoted && !selfMedia) throw new UserError('Réponds au texte ou média à sauvegarder.')
+
       const owner = ctx.ownerJid()
-      const viewOnce = isViewOnceMessage(ctx.quoted.rawMessage)
-      const text = extractText(ctx.quoted.message)
-      if (text) {
+      const sourceMsg = hasQuoted ? ctx.quoted.message : ctx.msg.message
+      const rawSource = hasQuoted ? ctx.quoted.rawMessage : ctx.msg.message
+      const viewOnce = isViewOnceMessage(rawSource)
+      const text = extractText(sourceMsg)
+      const quotedMedia = hasQuoted ? mediaNodeOf(sourceMsg) : selfMedia
+
+      // Priorité au média (une vue unique peut aussi avoir une légende).
+      if (quotedMedia) {
+        const media = await ctx.downloadMedia({ quoted: hasQuoted })
+        const label = viewOnce ? 'Vue unique de test sauvegardée' : 'Sauvegardé'
+        const caption = `💾 ${label} depuis ${ctx.from}${text && hasQuoted ? `\n\n${text}` : ''}`
+        const map = {
+          image: { image: media.buffer, caption },
+          video: { video: media.buffer, caption },
+          audio: { audio: media.buffer, mimetype: media.mime || 'audio/ogg', ptt: Boolean(media.node?.ptt) },
+          sticker: { sticker: media.buffer },
+          document: { document: media.buffer, mimetype: media.mime || 'application/octet-stream', fileName: media.node?.fileName || `fichier.${media.extension || 'bin'}`, caption }
+        }
+        await ctx.sock.sendMessage(owner, map[media.kind] || { document: media.buffer, mimetype: media.mime || 'application/octet-stream', fileName: `fichier.${media.extension || 'bin'}`, caption })
+      } else if (text) {
         await ctx.sock.sendMessage(owner, { text: `💾 Message sauvegardé depuis ${ctx.from}\n\n${text}` })
       } else {
-        const media = await ctx.downloadMedia()
-        const label = viewOnce ? 'Vue unique de test sauvegardée' : 'Sauvegardé'
-        const map = {
-          image: { image: media.buffer, caption: `💾 ${label} depuis ${ctx.from}` },
-          video: { video: media.buffer, caption: `💾 ${label} depuis ${ctx.from}` },
-          audio: { audio: media.buffer, mimetype: media.mime || 'audio/ogg' },
-          sticker: { sticker: media.buffer },
-          document: { document: media.buffer, mimetype: media.mime || 'application/octet-stream', fileName: media.node?.fileName || `fichier.${media.extension || 'bin'}` }
-        }
-        await ctx.sock.sendMessage(owner, map[media.kind])
+        throw new UserError('Aucun texte ni média détecté dans le message cité.')
       }
       await ctx.reply('✅ Message sauvegardé.')
     }

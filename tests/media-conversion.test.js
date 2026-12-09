@@ -38,6 +38,7 @@ test('simulation média : conversion sticker, image, MP3, découpage et photos d
     ['sticker', { kind: 'video', buffer: video, extension: 'mp4', mime: 'video/mp4' }, ''],
     ['toimg', { kind: 'sticker', buffer: webp, extension: 'webp', mime: 'image/webp' }, ''],
     ['tomp3', { kind: 'video', buffer: video, extension: 'mp4', mime: 'video/mp4' }, ''],
+    ['tovn', { kind: 'video', buffer: video, extension: 'mp4', mime: 'video/mp4' }, ''],
     ['trim', { kind: 'video', buffer: video, extension: 'mp4', mime: 'video/mp4' }, '0-1'],
     ['fullpp', { kind: 'image', buffer: image, extension: 'png', mime: 'image/png' }, ''],
     ['fullgpp', { kind: 'image', buffer: image, extension: 'png', mime: 'image/png' }, '']
