@@ -60,6 +60,12 @@ export function mediaToMp3(buffer, extension = 'mp4') {
   return runFfmpeg(buffer, extension, 'mp3', ['-vn', '-codec:a', 'libmp3lame', '-q:a', '3'])
 }
 
+export function mediaToVoiceNote(buffer, extension = 'mp4') {
+  return runFfmpeg(buffer, extension, 'ogg', [
+    '-vn', '-c:a', 'libopus', '-b:a', '64k', '-ar', '48000', '-ac', '1'
+  ])
+}
+
 export function trimMedia(buffer, extension, start, duration, outputExtension = extension) {
   return runFfmpeg(buffer, extension, outputExtension, ['-ss', String(start), '-t', String(duration), '-c', 'copy'])
 }

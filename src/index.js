@@ -418,7 +418,10 @@ async function startSocket() {
   })
   safety.protectSocket(sock)
   socket = sock
-  const dispatcher = new Dispatcher({ sock, config, runtime, store, registry, safety, logger })
+  const dispatcher = new Dispatcher({
+    sock, config, runtime, store, registry, safety, logger,
+    getCachedMessage: id => messageCache.get(id)?.message
+  })
   dispatcher.setObserver(command => metrics.record('command', command))
 
   sock.ev.on('creds.update', saveCreds)

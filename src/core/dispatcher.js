@@ -7,7 +7,7 @@ import { findBlockedWord } from '../utils/words.js'
 const LINK_PATTERN = /(?:https?:\/\/|www\.)\S+|chat\.whatsapp\.com\/[a-z0-9]+/i
 
 export class Dispatcher {
-  constructor({ sock, config, runtime, store, registry, safety, logger }) {
+  constructor({ sock, config, runtime, store, registry, safety, logger, getCachedMessage }) {
     this.sock = sock
     this.config = config
     this.runtime = runtime
@@ -15,6 +15,7 @@ export class Dispatcher {
     this.registry = registry
     this.safety = safety
     this.logger = logger
+    this.getCachedMessage = typeof getCachedMessage === 'function' ? getCachedMessage : null
     this.cooldowns = new Map()
   }
 
@@ -122,7 +123,8 @@ export class Dispatcher {
       store: this.store,
       registry: this.registry,
       safety: this.safety,
-      logger: this.logger
+      logger: this.logger,
+      getCachedMessage: this.getCachedMessage
     })
     if (!context.body) return
     await context.resolveSenderAlternateIdentity().catch(error => {

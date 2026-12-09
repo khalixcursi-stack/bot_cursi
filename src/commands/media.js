@@ -1,12 +1,19 @@
 import sharp from 'sharp'
-import { mediaToMp3, trimMedia, videoToSticker } from '../services/ffmpeg.js'
+import { mediaToMp3, mediaToVoiceNote, trimMedia, videoToSticker } from '../services/ffmpeg.js'
 
 export default [
   {
     name: 'sticker', aliases: ['s'], category: 'Stickers',
-    description: 'Convertit une image ou une courte vidéo en sticker.', cooldown: 5,
+    description: 'Convertit une image ou une courte vidéo en sticker. Utilise ".sticker audio" pour extraire le son d’une vidéo en note vocale.', cooldown: 5,
     async run(ctx) {
       const media = await ctx.downloadMedia()
+      const wantAudio = ctx.args[0]?.toLowerCase() === 'audio'
+      if (wantAudio) {
+        if (!['video', 'audio', 'document'].includes(media.kind)) throw new Error('Répondez à une vidéo ou un audio')
+        const voice = await mediaToVoiceNote(media.buffer, media.extension)
+        await ctx.send({ audio: voice, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: ctx.msg })
+        return
+      }
       let sticker
       if (media.kind === 'image') {
         sticker = await sharp(media.buffer, { animated: true })
@@ -39,6 +46,16 @@ export default [
       if (!['video', 'audio', 'document'].includes(media.kind)) throw new Error('Répondez à une vidéo ou un fichier audio')
       const audio = await mediaToMp3(media.buffer, media.extension)
       await ctx.send({ audio, mimetype: 'audio/mpeg', fileName: 'audio.mp3' }, { quoted: ctx.msg })
+    }
+  },
+  {
+    name: 'tovn', aliases: ['vn', 'vocal', 'ptt', 'toptt', 'stickeraudio', 'audiosticker'], category: 'Média',
+    description: 'Extrait l’audio d’une vidéo courte (ou d’un audio) et l’envoie en note vocale WhatsApp.', cooldown: 7,
+    async run(ctx) {
+      const media = await ctx.downloadMedia()
+      if (!['video', 'audio', 'document'].includes(media.kind)) throw new Error('Répondez à une vidéo ou un audio')
+      const voice = await mediaToVoiceNote(media.buffer, media.extension)
+      await ctx.send({ audio: voice, mimetype: 'audio/ogg; codecs=opus', ptt: true }, { quoted: ctx.msg })
     }
   },
   {

@@ -9,7 +9,7 @@ ai imagine vision
 alive botinfo help id menu owner ping poll uptime calc flip choose love
 anticall autolike autoread autoview block botsessions create join mode pair pairbot prefix private public restart safety setbio settings sudo unblock unpairbot
 blocklist del delword fullpp getpp location mygroups onwa privacy removedp save whois
-sticker toimg tomp3 trim
+sticker toimg tomp3 tovn trim
 `.trim().split(/\s+/)
 
 const LIVE = `
@@ -21,10 +21,10 @@ livre hn stackoverflow
 wiki fact dog quote crypto pokemon country xkcd trivia number nameguess picsum rickmorty
 `.trim().split(/\s+/)
 
-test('le plan d’audit couvre les 126 commandes du registre', async () => {
+test('le plan d’audit couvre les 127 commandes du registre', async () => {
   const registry = await new CommandRegistry({ info() {} }).load(path.resolve('src/commands'))
   const expected = registry.all().map(command => command.name).sort()
   const covered = [...new Set([...SIMULATED, ...LIVE])].sort()
-  assert.equal(expected.length, 126)
+  assert.equal(expected.length, 127)
   assert.deepEqual(covered, expected)
 })
