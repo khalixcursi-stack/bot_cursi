@@ -1,7 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import express from 'express'
 import qrcode from 'qrcode-terminal'
 import makeWASocket, {
   Browsers,
@@ -11,7 +10,13 @@ import makeWASocket, {
   useMultiFileAuthState
 } from '@whiskeysockets/baileys'
 import { config, validateConfig } from './config.js'
-import { createLogger } from './core/logger.js'
+import { createLogger, describeError, setLogLevel, setLogOutput } from './core/logger.js'
+import { setLogBufferCapacity } from './core/log-buffer.js'
+import { ConnectionSupervisor } from './core/connection-monitor.js'
+import { authFingerprint, authWasRegistered } from './core/auth-utils.js'
+import { startDashboard } from './web/server.js'
+import { BotMetrics } from './web/metrics.js'
+import { createQrMatrix } from './web/qr.js'
 import { JsonStore, PostgresStore } from './core/store.js'
 import { usePostgresAuthState } from './core/postgres-auth.js'
 import { CommandRegistry } from './core/registry.js'
@@ -29,7 +34,15 @@ import {
 import { participantBanJid, splitBannedParticipants } from './services/group-bans.js'
 import { jidNumber, normalizeJid, toUserJid } from './utils/jid.js'
 
-const logger = createLogger(config.logLevel)
+const logger = createLogger(config.logLevel, {
+  component: config.linkedBotWorker ? `session-${process.env.LINKED_BOT_ID || 'liée'}` : 'bot',
+  instance: config.botInstanceId
+})
+setLogLevel(config.logLevel)
+setLogOutput({ format: config.logFormat })
+setLogBufferCapacity(config.logBufferEntries)
+const supervisor = new ConnectionSupervisor({ logger })
+const metrics = new BotMetrics({ botName: config.botName, botVersion: config.botVersion, startedAt: Date.now() })
 const databasePool = config.storageDriver === 'postgres'
   ? await createDatabasePool(config, logger)
   : null
@@ -101,13 +114,25 @@ let reconnectTimer = null
 let shuttingDown = false
 const messageCache = new Map()
 const groupCache = new Map()
+const socketState = {
+  registered: false,
+  authFingerprint: '',
+  pairingCode: '',
+  pairingError: '',
+  pairingRequested: false,
+  pairingInFlight: false,
+  pairingTimer: null,
+  qr: null
+}
 
+// FIFO simple : Map conserve l'ordre d'insertion, inutile de trier à chaque message.
 function cacheMessage(msg) {
   if (!msg?.key?.id || !msg.message) return
+  messageCache.delete(msg.key.id)
   messageCache.set(msg.key.id, { message: msg.message, timestamp: Date.now() })
-  if (messageCache.size > 1500) {
-    const oldest = [...messageCache.entries()].sort((a, b) => a[1].timestamp - b[1].timestamp).slice(0, 300)
-    for (const [id] of oldest) messageCache.delete(id)
+  while (messageCache.size > 1500) {
+    const oldest = messageCache.keys().next().value
+    messageCache.delete(oldest)
   }
 }
 
@@ -115,15 +140,47 @@ function disconnectCode(error) {
   return error?.output?.statusCode || error?.data?.statusCode || error?.statusCode || 0
 }
 
-function scheduleReconnect(delay = 5000) {
+// Anti-tempête : un seul redémarrage planifié, un délai exponentiel et une pause
+// automatique au lieu d’une boucle infinie. Répartition des messages :
+// - silence total pour les erreurs de connexion transitoires (409, 428, 515…) ;
+// - une ligne par tentative réelle, pas par reconnexion ;
+// - une seule explication détaillée quand l’anti-tempête se met en pause.
+const lastFailureReport = { code: 0, at: 0 }
+
+function scheduleReconnect(delay = 5_000, reason = '') {
   if (shuttingDown || reconnectTimer) return
+  const wait = Number.isFinite(delay) && delay >= 0 ? delay : 5_000
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null
+    if (shuttingDown) return
     startSocket().catch(error => {
-      logger.error({ err: error }, 'Échec du redémarrage de la connexion')
-      scheduleReconnect(10_000)
+      supervisor.recordError(error?.message || '')
+      logger.error({ err: error, component: 'connexion' }, 'Impossible de redémarrer la connexion WhatsApp')
+      const next = supervisor.nextDelay({ code: supervisor.lastCloseCode })
+      if (next === null) {
+        logger.error(
+          '⛔ Reconnexions suspendues après plusieurs échecs. ' +
+          'Vérifie ta connexion Internet (Kali : ping 8.8.8.8), le DNS, un éventuel proxy/VPN, ' +
+          'puis utilise le bouton « Relancer la connexion » du tableau de bord.'
+        )
+      } else scheduleReconnect(next, 'échec redémarrage')
     })
-  }, delay)
+  }, wait)
+  if (reason) logger.debug({ delay: wait, reason }, 'Reconnexion planifiée')
+}
+
+function applySupervisorDelay({ code = 0, restartRequired = false, reason = '' } = {}) {
+  const delay = supervisor.nextDelay({ code, restartRequired })
+  if (delay === null) {
+    logger.error(
+      '⛔ Connexion WhatsApp : trop d’échecs consécutifs, les tentatives automatiques sont suspendues ' +
+      'pour éviter la boucle de reconnexions. Vérifie le réseau et le DNS ' +
+      '(Kali : `ping -c 3 web.whatsapp.com`), puis clique sur « Relancer la connexion ».'
+    )
+    return false
+  }
+  scheduleReconnect(delay, reason)
+  return true
 }
 
 async function handleStatus(msg, sock) {
@@ -256,12 +313,88 @@ async function sendFirstConnectionWelcome(sock) {
   logger.info({ recipient }, 'Accueil et menu de première connexion envoyés')
 }
 
+async function requestPairing(sock, state) {
+  if (socketState.pairingRequested || socketState.pairingInFlight) return
+  if (state.creds.registered || !config.pairingCode || !config.pairingNumber) return
+  socketState.pairingInFlight = true
+  socketState.pairingRequested = true
+  try {
+    const code = await sock.requestPairingCode(config.pairingNumber)
+    supervisor.markPairingCode()
+    socketState.pairingCode = code
+    socketState.pairingError = ''
+    metrics.record('pairingCode', { code })
+    if (config.linkedBotWorker && process.send) {
+      process.send({ type: 'pairing-code', code, id: process.env.LINKED_BOT_ID || '' })
+    } else {
+      console.log('\n╔══════════════════════════╗')
+      console.log(`  CODE DE JUMELAGE : ${code}`)
+      console.log('╚══════════════════════════╝\n')
+      logger.info(`Code de jumelage : ${code} — à saisir dans WhatsApp > Appareils connectés > Connecter avec un numéro de téléphone. Il reste aussi affiché sur le tableau de bord.`)
+    }
+  } catch (error) {
+    supervisor.recordError(error?.message || '')
+    socketState.pairingError = error?.message || 'Code de jumelage impossible'
+    metrics.record('pairingError', { message: socketState.pairingError })
+    logger.error({ err: error }, 'Impossible de générer le code de jumelage')
+    if (config.linkedBotWorker && process.send) process.send({ type: 'pairing-error', error: error.message })
+  } finally {
+    socketState.pairingInFlight = false
+  }
+}
+
+// Baileys journalise ses propres erreurs au niveau « info » (« connection errored »).
+// On les confine en debug : le résumé lisible est produit par le superviseur.
+const summarizeBaileys = args => args
+  .map(arg => typeof arg === 'string' ? arg : (arg?.message || arg?.err?.message || ''))
+  .filter(Boolean).join(' ').slice(0, 200)
+const quietBaileys = {
+  level: config.logLevel,
+  fatal: (...args) => { const message = summarizeBaileys(args); if (message) logger.fatal({ component: 'baileys' }, message) },
+  error: (...args) => { const message = summarizeBaileys(args); if (message) logger.debug({ component: 'baileys' }, message) },
+  warn: (...args) => { const message = summarizeBaileys(args); if (message) logger.debug({ component: 'baileys' }, message) },
+  info: (...args) => { const message = summarizeBaileys(args); if (message) logger.debug({ component: 'baileys' }, message) },
+  debug: () => {},
+  trace: () => {},
+  child: () => quietBaileys
+}
+
 async function startSocket() {
+  if (shuttingDown) return null
   const { state, saveCreds } = databasePool
     ? await usePostgresAuthState(databasePool, config.botInstanceId, config.storageEncryptionKey)
     : await useMultiFileAuthState(config.authDir)
-  const { version, isLatest } = await fetchLatestBaileysVersion()
-  logger.info({ version: version.join('.'), isLatest }, 'Version WhatsApp Web sélectionnée')
+  const fingerprint = databasePool ? `postgres:${config.botInstanceId}` : authFingerprint(config.authDir)
+  if (socketState.authFingerprint !== fingerprint) {
+    socketState.registered = await (databasePool
+      ? Promise.resolve(Boolean(state.creds.registered))
+      : authWasRegistered(config.authDir))
+    socketState.authFingerprint = fingerprint
+    socketState.pairingCode = ''
+    socketState.pairingError = ''
+  }
+  socketState.pairingRequested = false
+
+  supervisor.markAttempt()
+  supervisor.status = 'connecting'
+  metrics.record('connectAttempt', { attempt: supervisor.attempt })
+
+  let version = undefined
+  let isLatest = true
+  try {
+    const latest = await fetchLatestBaileysVersion()
+    version = latest.version
+    isLatest = latest.isLatest
+  } catch (error) {
+    supervisor.recordError(error?.message || '')
+    logger.warn(`Récupération de la version WhatsApp Web impossible (${describeError(error?.message || error)}). Utilisation de la version embarquée de Baileys.`)
+  }
+  logger.info(
+    { version: version.join('.'), isLatest },
+    supervisor.attempt > 1
+      ? `Nouvelle tentative de connexion WhatsApp (${supervisor.attempt}/${supervisor.snapshot().maxAttempts})`
+      : 'Version WhatsApp Web sélectionnée'
+  )
 
   const sock = makeWASocket({
     version,
@@ -269,56 +402,71 @@ async function startSocket() {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger)
     },
-    logger,
+    logger: quietBaileys,
     browser: Browsers.ubuntu(config.botName),
     markOnlineOnConnect: false,
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
     enableAutoSessionRecreation: true,
     enableRecentMessageCache: true,
+    connectTimeoutMs: config.connectTimeoutMs,
+    keepAliveIntervalMs: config.keepAliveIntervalMs,
+    retryRequestDelayMs: 1_000,
+    maxMsgRetryCount: 2,
     getMessage: async key => messageCache.get(key.id)?.message,
     cachedGroupMetadata: async jid => groupCache.get(jid)
   })
   safety.protectSocket(sock)
   socket = sock
   const dispatcher = new Dispatcher({ sock, config, runtime, store, registry, safety, logger })
+  dispatcher.setObserver(command => metrics.record('command', command))
 
   sock.ev.on('creds.update', saveCreds)
 
-  if (!state.creds.registered && config.pairingCode && config.pairingNumber) {
-    setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(config.pairingNumber)
-        if (config.linkedBotWorker && process.send) {
-          process.send({ type: 'pairing-code', code, id: process.env.LINKED_BOT_ID || '' })
-        } else {
-          console.log('\n╔══════════════════════════╗')
-          console.log(`  CODE DE JUMELAGE : ${code}`)
-          console.log('╚══════════════════════════╝\n')
-          logger.info('Saisissez ce code dans WhatsApp > Appareils connectés > Connecter avec un numéro')
-        }
-      } catch (error) {
-        logger.error({ err: error }, 'Impossible de générer le code de jumelage')
-        if (config.linkedBotWorker && process.send) process.send({ type: 'pairing-error', error: error.message })
-      }
-    }, 1500)
-  }
+  const pairingTimer = (!state.creds.registered && config.pairingCode && config.pairingNumber)
+    ? setTimeout(() => requestPairing(sock, state).catch(() => {}), 1_500)
+    : null
+  socketState.pairingTimer = pairingTimer
 
   sock.ev.on('connection.update', async update => {
+    // Une ancienne session (relance manuelle) ne doit jamais piloter l'état global.
+    if (socket !== sock) return
     const { connection, lastDisconnect, qr } = update
 
-    if (qr && !state.creds.registered && (!config.pairingCode || !config.pairingNumber)) {
-      qrcode.generate(qr, { small: true })
+    if (qr) {
+      supervisor.markQr()
+      socketState.qr = {
+        at: Date.now(),
+        code: qr,
+        matrix: createQrMatrix(qr)
+      }
+      metrics.record('qr')
+      if (!state.creds.registered) {
+        if (config.pairingCode && config.pairingNumber) requestPairing(sock, state).catch(() => {})
+        else if (!config.suppressTerminalQr) qrcode.generate(qr, { small: true })
+      }
     }
 
     if (connection === 'open') {
       connected = true
+      if (socketState.pairingTimer) clearTimeout(socketState.pairingTimer)
+      socketState.pairingTimer = null
+      socketState.pairingCode = ''
+      socketState.pairingError = ''
+      socketState.registered = true
+      const wasRetrying = supervisor.attempt > 1 || supervisor.status === 'disconnected'
+      supervisor.open()
+      supervisor.user = jidNumber(sock.user?.id || '')
+      metrics.record('connected', { attempt: wasRetrying ? supervisor.attempt : 0 })
       if (!config.linkedBotWorker) setLinkedBotControlNumber(jidNumber(sock.user?.id || ''))
       if (config.linkedBotWorker && process.send) {
         process.send({ type: 'connected', id: process.env.LINKED_BOT_ID || '', user: sock.user?.id || '' })
       }
       groupCache.clear()
-      logger.info({ user: sock.user?.id, commands: registry.all().length, mode: runtime.mode }, `${config.botName} connecté`)
+      logger.info(
+        { user: sock.user?.id, commands: registry.all().length, mode: runtime.mode },
+        wasRetrying ? `Connexion WhatsApp rétablie (tentative ${supervisor.attempt})` : `${config.botName} connecté`
+      )
       await applyConfiguredProfilePicture(sock)
       await sendFirstConnectionWelcome(sock).catch(error => {
         logger.warn({ err: error }, 'Accueil de première connexion non envoyé')
@@ -341,23 +489,55 @@ async function startSocket() {
 
     if (connection === 'close') {
       connected = false
+      if (socketState.pairingTimer) clearTimeout(socketState.pairingTimer)
+      socketState.pairingTimer = null
+      socketState.qr = null
       const code = disconnectCode(lastDisconnect?.error)
-      logger.warn({ code, error: lastDisconnect?.error?.message }, 'Connexion WhatsApp fermée')
+      const reason = lastDisconnect?.error?.message || ''
+      metrics.record('disconnected', { code })
       if (code === DisconnectReason.loggedOut) {
+        supervisor.recordError('Session déconnectée (logged out)')
+        supervisor.status = 'logged-out'
+        supervisor.connectedSince = 0
+        supervisor.lastDisconnectedAt = Date.now()
+        socketState.registered = false
+        socketState.pairingCode = ''
         if (config.linkedBotWorker && process.send) process.send({ type: 'logged-out', id: process.env.LINKED_BOT_ID || '' })
         const resetHint = databasePool
           ? 'Exécutez CONFIRM_RESET=yes npm run session:reset puis redémarrez le service.'
-          : `Supprimez ${config.authDir} puis reconnectez le compte.`
-        logger.error(`Session déconnectée. ${resetHint}`)
-      } else {
-        scheduleReconnect(code === DisconnectReason.restartRequired ? 1000 : 5000)
+          : `Supprimez le dossier ${config.authDir} puis reconnectez le compte.`
+        logger.error(`Session WhatsApp déconnectée par le téléphone. ${resetHint}`)
+        return
       }
+
+      // Un seul message par épisode d’échec : les coupures transitoires très
+      // fréquentes (409/428/515) passent en debug pour ne pas saturer le terminal.
+      const transient = [DisconnectReason.connectionClosed, DisconnectReason.connectionLost, DisconnectReason.restartRequired, 515].includes(code)
+      if (transient) {
+        logger.debug({ code, error: reason }, 'Coupure de connexion transitoire')
+      } else if (lastFailureReport.code !== code || Date.now() - lastFailureReport.at > 60_000) {
+        lastFailureReport.code = code
+        lastFailureReport.at = Date.now()
+        logger.warn(
+          `Connexion WhatsApp interrompue (code ${code || 'inconnu'}) : ${describeError(reason) || 'raison non fournie'}. Reconnexion automatique avec délai croissant.`
+        )
+      }
+      applySupervisorDelay({
+        code,
+        restartRequired: code === DisconnectReason.restartRequired,
+        reason: `code ${code}`
+      })
     }
   })
 
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const msg of messages) {
       cacheMessage(msg)
+      const incoming = !msg.key?.fromMe && msg.key?.remoteJid !== 'status@broadcast'
+      if (incoming) {
+        metrics.record('message')
+        dispatcher.observe(msg)
+      }
       try {
         if (msg.key?.remoteJid === 'status@broadcast') await handleStatus(msg, sock)
         else {
@@ -392,33 +572,60 @@ async function startSocket() {
   return sock
 }
 
-const app = express()
-app.disable('x-powered-by')
-app.get('/', (_req, res) => res.json({
-  name: config.botName,
-  version: config.botVersion,
-  status: connected ? 'connected' : 'starting',
-  storage: config.storageDriver,
-  commands: registry.all().length,
-  uptime: Math.floor(process.uptime())
-}))
-// Liveness : reste à 200 pendant le jumelage pour éviter une boucle de redémarrage Northflank.
-app.get('/health', (_req, res) => res.status(200).json({
-  ok: true,
-  whatsapp: connected ? 'connected' : 'disconnected',
-  storage: config.storageDriver
-}))
-// Readiness stricte, utile pour le diagnostic mais pas comme liveness probe pendant le jumelage.
-app.get('/ready', (_req, res) => res.status(connected ? 200 : 503).json({ ok: connected }))
+function opsSnapshot() {
+  return {
+    connected,
+    socketState,
+    supervisor,
+    runtime,
+    metrics,
+    safety,
+    config,
+    registry,
+    socket,
+    shutdown,
+    reconnectNow: async () => {
+      if (shuttingDown) return false
+      if (connected) return false
+      supervisor.resume()
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer)
+        reconnectTimer = null
+      }
+      const previous = socket
+      socket = null
+      if (previous?.end) await previous.end().catch(() => {})
+      logger.info('Relance de la connexion WhatsApp demandée depuis le tableau de bord')
+      return startSocket().then(() => true).catch(error => {
+        supervisor.recordError(error?.message || '')
+        logger.error(`Relance manuelle impossible : ${describeError(error?.message || error)}`)
+        applySupervisorDelay({ code: supervisor.lastCloseCode, reason: 'relance manuelle' })
+        return false
+      })
+    }
+  }
+}
+
 const server = config.linkedBotWorker
   ? null
-  : app.listen(config.port, '0.0.0.0', () => logger.info({ port: config.port }, 'Serveur de santé démarré'))
+  : startDashboard({ config, logger, snapshot: opsSnapshot })
+if (server && config.quickTunnel) {
+  logger.warn(
+    'Accès distant rapide : lance « ssh -R 80:localhost:' + config.port + ' nokey@localhost.run » ou un tunnel Cloudflare, ' +
+    'puis ouvre l’URL affichée avec ?token=VOTRE_DASHBOARD_TOKEN. Sans jeton, le tableau de bord reste inaccessible à distance.'
+  )
+}
+if (server && !config.linkedBotWorker && !config.dashboardToken && !config.dashboardPublic) {
+  logger.info(`Tableau de bord local : http://localhost:${config.port} (ouvre ce lien sur la machine Kali)`)
+}
 
 async function shutdown(signal) {
   if (shuttingDown) return
   shuttingDown = true
   logger.info({ signal }, 'Arrêt propre')
+  supervisor.status = 'stopped'
   if (reconnectTimer) clearTimeout(reconnectTimer)
+  if (socketState.pairingTimer) clearTimeout(socketState.pairingTimer)
   server?.close()
   if (!config.linkedBotWorker) await stopLinkedBots().catch(() => {})
   await socket?.end?.(new Error(`Arrêt ${signal}`)).catch(() => {})
@@ -441,7 +648,13 @@ process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('unhandledRejection', error => logger.error({ err: error }, 'Promesse non gérée'))
 process.on('uncaughtException', error => logger.fatal({ err: error }, 'Exception non gérée'))
 
-await startSocket()
+try {
+  await startSocket()
+} catch (error) {
+  supervisor.recordError(error?.message || '')
+  logger.error(`Impossible d’ouvrir la session WhatsApp : ${describeError(error?.message || error)}`)
+  applySupervisorDelay({ code: 0, reason: 'échec initial' })
+}
 if (!config.linkedBotWorker) {
   await configureLinkedBotManager({
     config,

@@ -1,11 +1,17 @@
 node_modules/
 .auth/
+.auth-*/
 .env
+.env.*
+!.env.example
 data/settings.json
 data/*.tmp
 data/tools/
 data/linked-bots/
 bin/yt-dlp_linux
+bin/yt-dlp_linux_aarch64
 temp/
 *.log
+*.pid
+reports/*.local.md
 .DS_Store

@@ -32,7 +32,7 @@ const dataDir = path.resolve(root, process.env.DATA_DIR?.trim() || 'data')
 
 export const config = Object.freeze({
   botName: process.env.BOT_NAME?.trim() || 'ᴄᴜʀsɪㅤ愛',
-  botVersion: '0.24.0',
+  botVersion: '0.25.0',
   ownerName: process.env.OWNER_NAME?.trim() || 'ᴄᴜʀsɪㅤ愛',
   ownerNumber,
   pairingNumber,
@@ -57,6 +57,18 @@ export const config = Object.freeze({
   profilePicturePath: path.resolve(root, process.env.PROFILE_PICTURE_PATH?.trim() || 'assets/profile.jpg'),
   port: integer(process.env.PORT, 3000, 1, 65535),
   logLevel: process.env.LOG_LEVEL?.trim() || 'info',
+  logFormat: ['text', 'json'].includes(String(process.env.LOG_FORMAT || '').toLowerCase())
+    ? String(process.env.LOG_FORMAT).toLowerCase()
+    : 'text',
+  logBufferEntries: integer(process.env.LOG_BUFFER_ENTRIES, 400, 50, 5000),
+  dashboardPublic: bool(process.env.DASHBOARD_PUBLIC),
+  dashboardToken: process.env.DASHBOARD_TOKEN?.trim() || '',
+  dashboardReadOnly: bool(process.env.DASHBOARD_READ_ONLY),
+  suppressTerminalQr: bool(process.env.SUPPRESS_TERMINAL_QR),
+  quickTunnel: bool(process.env.DASHBOARD_TUNNEL_HINT),
+  connectTimeoutMs: integer(process.env.WA_CONNECT_TIMEOUT_MS, 25_000, 5_000, 120_000),
+  keepAliveIntervalMs: integer(process.env.WA_KEEPALIVE_INTERVAL_MS, 25_000, 5_000, 120_000),
+  runtimeImage: process.env.RUNTIME_IMAGE?.trim() || '',
   authDir: path.resolve(root, process.env.AUTH_DIR?.trim() || '.auth'),
   dataDir,
   storageDriver: ['local', 'postgres'].includes(storageDriver) ? storageDriver : 'local',
@@ -118,5 +130,8 @@ export function validateConfig(value = config) {
   if (value.storageDriver === 'postgres' && !value.storageEncryptionKey) warnings.push('STORAGE_ENCRYPTION_KEY est vide : les données PostgreSQL ne seront pas chiffrées au niveau applicatif.')
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(value.botInstanceId)) warnings.push('BOT_INSTANCE_ID sera normalisé pour PostgreSQL; utilisez seulement lettres, chiffres, _ et -.')
   if (value.youtubeSearchApiUrl && !/^https?:\/\//i.test(value.youtubeSearchApiUrl)) warnings.push('YOUTUBE_SEARCH_API_URL doit être une URL HTTP(S) complète.')
+  if (value.dashboardPublic) warnings.push('DASHBOARD_PUBLIC=1 : le tableau de bord est accessible à toute personne qui atteint le port; utilise DASHBOARD_TOKEN hors réseau de confiance.')
+  if (!value.dashboardPublic && !value.dashboardToken) warnings.push('DASHBOARD_TOKEN est vide : le tableau de bord est limité à localhost. Définis un jeton pour l’ouvrir à distance.')
+  if (value.dashboardToken && value.dashboardToken.length < 12) warnings.push('DASHBOARD_TOKEN est trop court; utilise au moins 12 caractères.')
   return warnings
 }

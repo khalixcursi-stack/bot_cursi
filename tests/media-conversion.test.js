@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import ffmpegPath from 'ffmpeg-static'
+import { ffmpegPath } from '../src/services/ffmpeg.js'
 import sharp from 'sharp'
 import mediaCommands from '../src/commands/media.js'
 
@@ -25,7 +25,11 @@ async function syntheticVideo() {
   return buffer
 }
 
-test('simulation média : conversion sticker, image, MP3, découpage et photos de profil', async () => {
+test('simulation média : conversion sticker, image, MP3, découpage et photos de profil', async t => {
+  if (!ffmpegPath || !(await fs.access(ffmpegPath).then(() => true).catch(() => false))) {
+    t.skip('FFmpeg indisponible sur cet environnement (apt install ffmpeg ou FFMPEG_PATH)')
+    return
+  }
   const video = await syntheticVideo()
   const image = await sharp({ create: { width: 300, height: 200, channels: 4, background: '#8844ffff' } }).png().toBuffer()
   const webp = await sharp(image).webp().toBuffer()

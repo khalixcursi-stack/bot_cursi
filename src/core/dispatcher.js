@@ -1,5 +1,6 @@
 import { CommandContext } from './context.js'
 import { commandUsage } from '../utils/format.js'
+import { extractText } from './message.js'
 import { findGroupBan } from '../services/group-bans.js'
 import { findBlockedWord } from '../utils/words.js'
 
@@ -72,6 +73,27 @@ export class Dispatcher {
       await context.send({ text: `⚠️ @${context.senderNumber}, les liens ne sont pas autorisés ici.`, mentions: [context.sender] })
     }
     return true
+  }
+
+  // Signale au tableau de bord qu'une commande a été engagée (avant exécution),
+  // afin d'afficher un compteur même si elle échoue ensuite.
+  observe(msg) {
+    const observer = this.observer
+    if (!observer) return
+    try {
+      const body = extractText(msg.message) || ''
+      if (!body.startsWith(this.runtime.prefix)) return
+      const [rawName] = body.slice(this.runtime.prefix.length).trim().split(/\s+/)
+      if (!rawName || !this.registry.find(rawName)) return
+      observer({ name: this.registry.find(rawName).name, at: Date.now() })
+    } catch {
+      // L'observation ne doit jamais perturber le traitement d'un message.
+    }
+  }
+
+  setObserver(callback) {
+    this.observer = typeof callback === 'function' ? callback : null
+    return this
   }
 
   cooldownKey(context, command) {

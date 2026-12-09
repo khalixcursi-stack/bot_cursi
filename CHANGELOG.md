@@ -1,5 +1,17 @@
 # Journal des changements
 
+## 0.25.0 — 2026-12-09 — Kali Linux : supervision, anti-tempête et outillage
+
+- **fin de la tempête de reconnexions** : superviseur de connexion dédié (`src/core/connection-monitor.js`) avec délai exponentiel (3 s → 60 s), jitter, maximum 6 tentatives puis pause automatique au lieu d’une boucle infinie qui saturait le terminal ;
+- **journaux lisibles** : les erreurs internes de Baileys passent en `debug` (fin des piles d’appels « connection errored » en boucle), console en une ligne colorée par événement (`LOG_FORMAT=text`, `json` disponible pour journald/ELK), tampon mémoire circulaire de 400 événements ;
+- **tableau de bord web local** (`http://localhost:3000`) : état WhatsApp expliqué en français, code de jumelage en grand + **QR affiché dans le navigateur**, délai avant la prochaine tentative, dernier incident, panneau de jumelage pas à pas, KPI (messages, commandes, erreurs, mémoire, uptime, mode), journal de direct filtrable/exexportable en CSV, diagnostic système détaillé et bouton « Relancer la connexion » ;
+- **sécurité du tableau de bord** : accès limité à localhost par défaut, `DASHBOARD_TOKEN` (en-tête `X-Admin-Token` ou `?token=`), `DASHBOARD_PUBLIC`, `DASHBOARD_READ_ONLY` ; aucun secret ni message privé n’est exposé ;
+- **outillage Kali** : `npm run doctor` (Node, sharp, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, .env, permissions, port), `npm run install:kali` (paquets apt, `.env`, jeton, service systemd), service `systemd` avec redémarrage contrôlé, script `scripts/kali-service.sh` ;
+- **robustesse réseau** : démarrage de la session tolérant à une panne DNS/TLS (`fetchLatestBaileysVersion` en repli), relance manuelle sûre (fermeture de l’ancienne session), `connectTimeoutMs`/`keepAliveIntervalMs` configurables, écran terminal silencieux sur les coupures transitoires (409/428/515) ;
+- **ffmpeg** : `FFMPEG_PATH` accepte le binaire système Kali (`apt install ffmpeg`), le binaire embarqué reste le repli ; `Dockerfile` et `docker-compose.yml` mis à jour (ffmpeg système, healthcheck, arrêt propre) ;
+- **correction** : écritures du registre des sessions liées sérialisées (plus de `ENOENT registry.json.tmp` sous forte concurrence) ; `.env.example` documenté ; `.gitignore` renforcé ;
+- tests ajoutés : journaux, superviseur de connexion, tableau de bord (authentification, actions, QR) ; suite complète : 163 tests.
+
 ## Correctifs urgents — 2026-10-10
 
 - cinq instances Cobalt publiques exactes en cascade, sans configuration obligatoire et sans troncature de la liste; téléchargement complet des albums picker et poursuite sur « no video »;
