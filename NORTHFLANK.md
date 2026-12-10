@@ -1,5 +1,7 @@
 # Déployer ᴄᴜʀsɪ愛 gratuitement sur Northflank
 
+> Comparatif des autres hébergeurs : **[DEPLOIEMENT.md](DEPLOIEMENT.md)**.
+
 Cette version est conçue pour le **Developer Sandbox** de Northflank :
 
 - le service Node.js reste toujours actif;

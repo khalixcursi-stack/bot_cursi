@@ -1,5 +1,13 @@
 # Journal des changements
 
+## 0.26.0 — 2026-12-10 — Guide de déploiement multi-hébergeurs
+
+- nouveau **[DEPLOIEMENT.md](DEPLOIEMENT.md)** : comparatif 2026 des plateformes (Kali/VPS, Docker, Northflank, Railway, Fly.io, HidenCloud, Render, Vercel) avec coûts, limites, procédures pas à pas et dépannage par hébergeur ;
+- README restructuré : section « Déploiement : quelle plateforme choisir ? », commandes rapides par cible, tableau des variables selon le type d’hébergement (local vs PostgreSQL vs volume), note vocale `.tovn` et stickers documentés ;
+- fichiers d’infrastructure ajoutés : `fly.toml` (volume `/data`, `auto_stop_machines = false`, healthcheck `/health`) et `railway.json` (Dockerfile, redémarrage sur erreur, healthcheck) ;
+- liens croisés entre README, KALI.md et NORTHFLANK.md ;
+- avertissements explicites : Render gratuit et Vercel ne conviennent pas à une session WhatsApp permanente (mise en veille / fonctions de 300 s).
+
 ## 0.25.0 — 2026-12-09 — Kali Linux : supervision, anti-tempête et outillage
 
 - **fin de la tempête de reconnexions** : superviseur de connexion dédié (`src/core/connection-monitor.js`) avec délai exponentiel (3 s → 60 s), jitter, maximum 6 tentatives puis pause automatique au lieu d’une boucle infinie qui saturait le terminal ;
