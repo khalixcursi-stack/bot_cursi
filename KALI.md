@@ -2,6 +2,8 @@
 
 Guide complet pour faire tourner ᴄᴜʀsɪㅤ愛 sur une machine Kali Linux (ou Debian/Ubuntu) et suivre son état depuis un tableau de bord web local.
 
+> Tu hésites entre plusieurs hébergeurs ? Voir le comparatif **[DEPLOIEMENT.md](DEPLOIEMENT.md)** (Kali, Docker, Northflank, Railway, Fly.io, HidenCloud, Render, Vercel).
+
 ## 1. Installation express
 
 ```bash

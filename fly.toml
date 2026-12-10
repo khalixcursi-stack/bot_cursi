@@ -1,0 +1,42 @@
+# Hébergement Fly.io — voir DEPLOIEMENT.md §7
+# fly volumes create cursi_data --size 1
+app = "cursi-bot"
+primary_region = "cdg"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+  STORAGE_DRIVER = "local"
+  AUTH_DIR = "/data/auth"
+  DATA_DIR = "/data/data"
+  LOG_FORMAT = "text"
+
+[mounts]
+  source = "cursi_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    hard_limit = 200
+    soft_limit = 100
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[checks.health]
+  type = "http"
+  port = 3000
+  path = "/health"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "40s"

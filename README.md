@@ -6,11 +6,11 @@ Bot WhatsApp multi-appareils écrit en **Node.js 20+** avec **Baileys**. Le proj
 
 ## Fonctionnalités
 
-La version actuelle charge **126 commandes** réparties en modules :
+La version actuelle charge **127 commandes** réparties en modules :
 
 - **Général** : menu, aide, ping, état, uptime, informations, propriétaire, sondages;
 - **Groupes** : `.automod`, anti-lien facultatif, bannissement persistant `.ban`, `.unban` et `.banlist`, retrait collectif confirmé `.kickall`, bienvenue/départ, ouverture/fermeture, lien, révocation, mentions, promotion, exclusion, demandes d’adhésion et messages éphémères;
-- **Médias** : MP3, découpage et photos de profil;
+- **Médias** : MP3, note vocale `.tovn` (Opus/Ptt), découpage et photos de profil;
 - **Stickers** : conversion image/vidéo, sticker vers image et recherche `.stickers <nom>`;
 - **Anime** : `.anime <titre>` cherche trois affiches correspondantes; `.waifu`, `.neko`, `.kitsune` et `.husbando` cherchent trois images SFW sur Internet;
 - **Recherche** : météo, traduction multi-fallback, GitHub, npm, paroles (lrclib.net), définition FR/EN, Bible, devises, livres Open Library (`.livre`), Wikipédia 10 langues avec image (`.wiki`), Hacker News (`.hn`), Stack Overflow (`.stackoverflow`), cours crypto multi-monnaies (`.crypto`), fiches `.pokemon` et `.country`, YouTube, `.videos <recherche>`, `.images <recherche>` SFW et commande adulte séparée `.nsfw 18+ <recherche>` lorsqu’elle est activée;
@@ -22,65 +22,64 @@ La version actuelle charge **126 commandes** réparties en modules :
 
 Chaque commande reconnue reçoit automatiquement `⏳` pendant son traitement, puis `✅` en cas de réussite ou `❌` en cas d’échec.
 
+**Guides de déploiement** : [DEPLOIEMENT.md](DEPLOIEMENT.md) (comparatif et procédures), [KALI.md](KALI.md) (Kali/VPS + systemd), [NORTHFLANK.md](NORTHFLANK.md) (cloud gratuit toujours actif).
+
 Les fonctions volontairement exclues sont documentées dans [SECURITY.md](SECURITY.md). Les règles d’utilisation responsable sont détaillées dans **[WHATSAPP_RULES.md](WHATSAPP_RULES.md)**.
 
-## Kali Linux et tableau de bord
+## Déploiement : quelle plateforme choisir ?
 
-Un guide dédié existe : **[KALI.md](KALI.md)**.
+Ce bot est un **processus permanent** (WebSocket WhatsApp + disque pour la session). Le tableau complet, les coûts 2026 et les pièges de chaque hébergeur sont détaillés dans **[DEPLOIEMENT.md](DEPLOIEMENT.md)**.
+
+| Plateforme | Convient ? | Coût | Point clé |
+|---|---|---|---|
+| Kali Linux, VPS, PC maison | ✅ recommandé | 0 € | `npm run install:kali` + service systemd |
+| Docker (local/VPS) | ✅ | 0 € | `docker compose up -d` |
+| Northflank Sandbox | ✅ recommandé (cloud) | gratuit | Seul gratuit **toujours actif**, PostgreSQL intégré |
+| Railway | ✅ | dès 5 $/mois | Volume obligatoire ou PostgreSQL |
+| Fly.io | ✅ | ~2–4 $/mois | `fly.toml` fourni, `auto_stop_machines = false` |
+| HidenCloud (panel) | ✅ | gratuit hebdo | Renouvellement manuel, vérifier Node ≥ 20 |
+| Render | ⚠️ | 7 $/mois min | Pas de worker gratuit, le web gratuit s'endort → déconnexions |
+| Vercel | ❌ | — | Fonctions 300 s : incompatible avec une session WhatsApp |
+
+### Commandes de déploiement rapides
+
+| Cible | Commande | Détail |
+|---|---|---|
+| Kali / Debian / Ubuntu | `npm run install:kali` | apt (ffmpeg), dépendances, `.env`, jeton, **service systemd** |
+| VPS avec systemd | `npm run service` | crée/actualise uniquement le service `cursi-bot` |
+| Docker | `docker compose up -d --build` | volumes `.auth`/`data`, healthcheck intégré |
+| Northflank | voir [NORTHFLANK.md](NORTHFLANK.md) | PostgreSQL + liveness `/health` |
+| Railway | `railway.json` fourni | volume `/app/persist` ou PostgreSQL |
+| Fly.io | `fly launch --copy-config` | `fly.toml` fourni, volume `cursi_data` |
+| Mise à jour | `git pull && npm install && npm run doctor` | puis redémarrer le service |
+
+### Démarrage local en 4 commandes
 
 ```bash
-npm run install:kali   # paquets apt (ffmpeg), dépendances, .env, jeton, service systemd
-npm run doctor         # Node, sharp, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, .env, port
-npm start              # puis http://localhost:3000
-```
-
-Le démarrage ouvre un **tableau de bord web local** (port `3000`) qui explique en français ce qui se passe : état WhatsApp, code de jumelage en grand **et QR**, prochaine tentative de reconnexion, dernier incident, journal filtrable, indicateurs et diagnostic système. Le jeton `DASHBOARD_TOKEN` protège l’accès à distance ; sans lui, seul `localhost` est autorisé. Les endpoints `/health`, `/ready` et `/api/state` restent disponibles pour les hébergeurs.
-
-En cas de réseau instable, le bot ne boucle plus : les tentatives espacent de 3 s à 60 s puis **s’arrêtent après 6 échecs** avec une explication, au lieu de saturer le terminal de piles d’appels.
-
-## Installation locale
-
-### Prérequis
-
-- Node.js 20 ou plus récent;
-- un compte WhatsApp, de préférence dédié au bot;
-- un terminal accessible lors du premier jumelage.
-
-### Démarrage
-
-```bash
-git clone <URL-DE-TON-DEPOT> nova-md
-cd nova-md
 npm install
-cp .env.example .env
+cp .env.example .env      # renseigne OWNER_NUMBER (sans +)
+npm run doctor            # Node, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, port
+npm start                 # code de jumelage dans le terminal ET sur http://localhost:3000
 ```
 
-Modifie au minimum `.env` :
+Le numéro doit être au format international, **sans `+`, espace ni tiret**. Dans WhatsApp : **Appareils connectés → Connecter un appareil → Connecter avec un numéro de téléphone**, puis saisir le code. En local, la session reste dans `.auth/` (ignoré par Git). Avec `DATABASE_URL` et `STORAGE_DRIVER=postgres`, elle est stockée en base.
 
-```dotenv
-BOT_NAME=MonBot-MD
-OWNER_NAME=Mon nom
-OWNER_NUMBER=24206XXXXXXX
-PREFIX=.
-MODE=private
-```
+### Tableau de bord de supervision
 
-Le numéro doit être au format international, **sans `+`, espace ni tiret**.
+Le démarrage ouvre un tableau de bord web local (port `3000`) qui explique en français ce qui se passe : état WhatsApp, code de jumelage en grand **et QR**, prochaine tentative de reconnexion, dernier incident, journal filtrable, indicateurs et diagnostic système. `DASHBOARD_TOKEN` protège l'accès à distance ; sans lui, seul `localhost` est autorisé. Les endpoints `/health`, `/ready` et `/api/state` restent disponibles pour les hébergeurs.
 
-Lance ensuite :
+En cas de réseau instable, le bot ne boucle plus : les tentatives espacent de 3 s à 60 s puis **s'arrêtent après 6 échecs** avec une explication.
 
-```bash
-npm start
-```
+### Ce qui change selon l'hébergeur
 
-Au premier lancement, le terminal affiche un code. Dans WhatsApp :
-
-1. ouvre **Appareils connectés**;
-2. choisis **Connecter un appareil**;
-3. choisis **Connecter avec un numéro de téléphone**;
-4. saisis le code affiché.
-
-En local, les identifiants de session restent dans `.auth/`, qui est ignoré par Git. **Ne publie jamais ce dossier.** Quand `DATABASE_URL` est définie et que le stockage PostgreSQL est activé, la session et les réglages sont enregistrés dans la base à la place.
+| Réglage | Local / Kali / Docker | Cloud sans disque (Render gratuit, Railway Free) |
+|---|---|---|
+| `STORAGE_DRIVER` | `local` | `postgres` |
+| `DATABASE_URL` | vide | URI fournie par l'hébergeur |
+| `STORAGE_ENCRYPTION_KEY` | facultatif | **obligatoire** (`openssl rand -base64 32`) |
+| `AUTH_DIR` / `DATA_DIR` | `.auth` / `data` | sur un volume, ex. `/data/auth` et `/data/data` |
+| `PORT` | 3000 | injecté par l'hébergeur |
+| Liveness | `/health` | `/health` (toujours 200, même pendant le jumelage) |
 
 ## Réglages
 
@@ -130,8 +129,30 @@ En local, les identifiants de session restent dans `.auth/`, qui est ignoré par
 | `FFMPEG_PATH` | vide | Binaire ffmpeg système (Kali : `/usr/bin/ffmpeg`) |
 | `WA_CONNECT_TIMEOUT_MS` | `25000` | Délai de connexion à WhatsApp Web |
 | `WA_KEEPALIVE_INTERVAL_MS` | `25000` | Fréquence du keep-alive WebSocket |
+| `AUTH_DIR` | `.auth` | Dossier de session (volume en Docker/cloud) |
+| `DATA_DIR` | `data` | Réglages, sessions liées, outils yt-dlp |
+| `PORT` | `3000` | Port du tableau de bord et de `/health` (souvent injecté par l'hébergeur) |
+| `LOG_LEVEL` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
+| `DASHBOARD_TUNNEL_HINT` | `false` | Rappelle au démarrage comment exposer le tableau de bord par tunnel |
 
 Les changements sont enregistrés dans `data/settings.json` en local ou dans PostgreSQL sur Northflank.
+
+### Variables par type d'hébergement
+
+| Contexte | À définir | À laisser vide |
+|---|---|---|
+| Machine locale / Kali / Docker | `STORAGE_DRIVER=local` | `DATABASE_URL` |
+| Northflank / Railway / Fly + Postgres | `STORAGE_DRIVER=postgres`, `DATABASE_URL`, `STORAGE_ENCRYPTION_KEY` (32 octets base64), `BOT_INSTANCE_ID` | `AUTH_DIR` (non utilisé en Postgres) |
+| Conteneur avec volume | `AUTH_DIR=/data/auth`, `DATA_DIR=/data/data` | — |
+| Accès distant au tableau de bord | `DASHBOARD_TOKEN` (≥ 12 caractères) | `DASHBOARD_PUBLIC` |
+
+Génère la clé de chiffrement avec :
+
+```bash
+openssl rand -base64 32
+```
+
+**Sans `STORAGE_ENCRYPTION_KEY`, les données PostgreSQL sont stockées en clair** ; si la clé est perdue après avoir été utilisée, les sessions et réglages chiffrés deviennent illisibles.
 
 ## IA facultative
 
@@ -339,6 +360,15 @@ Dans un groupe où le bot est administrateur :
 
 Seuls les administrateurs peuvent modifier la liste. Après `.delword add test`, tout **nouveau** message d’un membre contenant le mot entier `test` est supprimé; `testament` n’est pas concerné. La comparaison ignore les majuscules/minuscules et prend en charge les accents. Les propriétaires et administrateurs sont exemptés afin de pouvoir gérer la liste. Maximum : 50 mots persistants par groupe.
 
+## Note vocale et stickers
+
+- **`.tovn`** (alias `vn`, `vocal`, `ptt`) : réponds à une vidéo ou un audio, le bot envoie une **note vocale WhatsApp** (Opus, `ptt: true`).
+- **`.sticker`** (alias `.s`) : réponds à une photo ou une vidéo → sticker WebP 512 × 512. Une vidéo de moins de 10 s produit un sticker animé.
+- **`.stickers <recherche>`** : cherche une image SFW et la convertit en sticker.
+- **`.toimg`** : sticker → PNG.
+
+Formats et limites : 512 × 512, transparent, WebP animé ≤ 500 Ko, statique ≤ 100 Ko, animation ≤ 10 s. Les stickers sortants ne portent pas encore de métadonnées de pack (nom/auteur du bot) ; c'est prévu mais pas implémenté dans cette version.
+
 ## Commande `.save`
 
 `.vv` a été supprimée. Réponds désormais à un texte ou média avec `.save` : le contenu est envoyé dans la conversation personnelle du numéro propriétaire, jamais republié dans le groupe courant. Dans l’environnement de test fermé et autorisé décrit par le propriétaire, la même commande sauvegarde aussi la photo ou vidéo en vue unique envoyée par le second numéro. N’utilise pas ce comportement sur les contenus de tiers sans leur accord.
@@ -376,34 +406,16 @@ Après le premier jumelage réussi, le propriétaire reçoit automatiquement :
 
 L’accueil est enregistré par compte et ne se répète pas à chaque reconnexion. Il peut être désactivé avec `FIRST_CONNECTION_WELCOME=false`.
 
-## Mise à jour HidenCloud sans perdre la session
-
-Arrête le service, remplace uniquement les fichiers de l’application avec l’archive de version, puis redémarre. **Ne supprime jamais** `.auth/` ni `data/`, notamment `data/linked-bots/` qui contient les sessions secondaires. L’archive standard créée depuis Git ne contient ni session ni secret. L’archive personnalisée `-prive.zip`, lorsqu’elle est demandée, contient aussi le `.env` personnel prêt à l’emploi et ne doit jamais être partagée. La v0.22.0 garde les réactions de commandes actives dans le code; un ancien `COMMAND_REACTIONS=false` reste sans effet.
-
-## Northflank Developer Sandbox
-
-L’authentification WhatsApp et les réglages sont persistés dans l’addon PostgreSQL et peuvent être chiffrés avec AES-256-GCM. Consulte le guide complet **[NORTHFLANK.md](NORTHFLANK.md)**.
-
-Sur Northflank, lie `POSTGRES_URI` de l’addon avec l’alias `DATABASE_URL` dans un Secret Group.
-
-## Docker
-
-```bash
-docker compose up -d --build
-```
-
-Le fichier `docker-compose.yml` conserve `.auth` et `data` dans des volumes locaux. Sur Northflank, PostgreSQL remplace ces volumes pour les données importantes.
-
 ## Vérifications
 
 ```bash
-npm test
-npm run check
-npm run doctor
-npm run smoke:live
+npm test          # 169 tests : dispatcher, sécurité, médias, tableau de bord
+npm run check     # validation des modules, absence d'eval/exec/session intégrée
+npm run doctor    # environnement : Node, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, .env, port
+npm run smoke:live  # appels réseau réels (recherches, téléchargements, stickers)
 ```
 
-`npm run doctor` vérifie l’environnement (Node, modules natifs, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, `.env`, permissions, port). `npm test` simule notamment une conversation WhatsApp, les actions de groupe/propriétaire, les médias FFmpeg/Sharp et une API IA locale. `npm run check` valide les modules et cherche notamment une session intégrée, `eval`, `Function` dynamique ou une commande shell. `npm run smoke:live` vérifie en direct les recherches, tous les téléchargeurs, Anime et stickers, puis produit `reports/live-smoke.md`.
+`npm run doctor` vérifie l’environnement (Node, modules natifs, ffmpeg, yt-dlp, DNS/TCP/TLS WhatsApp, `.env`, permissions, port) ; il fonctionne sur la machine locale comme dans un conteneur. `npm test` simule notamment une conversation WhatsApp, les actions de groupe/propriétaire, les médias FFmpeg/Sharp et une API IA locale. `npm run check` valide les modules et cherche notamment une session intégrée, `eval`, `Function` dynamique ou une commande shell. `npm run smoke:live` vérifie en direct les recherches, tous les téléchargeurs, Anime et stickers, puis produit `reports/live-smoke.md`.
 
 ## Tableau de bord et API de supervision
 
